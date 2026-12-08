@@ -39,6 +39,12 @@ Open http://localhost:5180.
 - **Vael's entrance cutscene** with dialogue and portraits; the three Hollows rise, two vanish.
 - **Boss: The Bulwark** (once Kael of the Bright Wall). He telegraphs a Shield Charge (stunned if he hits a wall) and a Ground Slam (shockwaves). Stomp him while stunned. Phase 2 at half health.
 
+**Free or Consume (karma)**
+- After the Bulwark kneels, choose: **FREE** him by spelling his true name (KAEL) from scrambled letters, or **CONSUME** his power.
+- Freed: Kael's spirit rises and speaks; you gain **+1 max heart**.
+- Consumed: his power pours into you; you gain **Dread Guard** (the first hit every 10 seconds is absorbed).
+- Choices are saved for the run and locked once made. The HUD shows three spirit slots, one per Hollow. Press **N** on the level-complete card for a new run.
+
 ## Project layout
 
 ```text
@@ -48,7 +54,9 @@ src/
   assets/                 sprite manifest loader + procedural placeholder art
   levels/                 level data (level2.ts) and the grid builder
   entities/               Hero, Bulwark, enemies, crumbling rocks
-  scenes/                 Boot/Preload, LevelScene, HudScene
+  scenes/                 Boot/Preload, LevelScene, HudScene, KarmaScene
+  systems/Karma.ts        saved Free / Consume choices for the run
+  story/hollows.ts        Hollow names, portraits, rewards and lines
   story/dialogue.ts       all dialogue text
   ui/DialogueBox.ts       typewriter dialogue panel
 public/assets/sprites/    Vael, Hollow, spirit, portrait and effect sprites + manifest.json
@@ -58,6 +66,5 @@ Sprites load automatically from `public/assets/sprites/manifest.json`. The hero,
 
 ## Next up
 
-- Free / Consume karma choice after each Hollow
 - Levels 1, 3, 4, the Hollow Archive and the final battle with Vael
 - Spelling abilities, audio, title screen

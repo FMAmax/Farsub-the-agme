@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { HERO, VIEW } from '../config/tuning';
+import { HERO, KARMA, VIEW } from '../config/tuning';
+import { Karma } from '../systems/Karma';
 import { GameEvents } from '../events';
 
 export interface HeroKeys {
@@ -15,7 +16,12 @@ export interface HeroKeys {
  * damage, knockback and invulnerability.
  */
 export class Hero extends Phaser.Physics.Arcade.Sprite {
+  /** Max hearts: base + Kael's Ward if Kael was freed. */
+  maxHp: number = HERO.maxHp;
   hp: number = HERO.maxHp;
+  /** Kael consumed: one hit every few seconds is absorbed. */
+  dreadGuard = false;
+  private guardReadyAt = 0;
   dead = false;
   /** Cutscenes set this to freeze player input. */
   controlsLocked = false;
@@ -33,6 +39,7 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
 
   constructor(scene: Phaser.Scene, x: number, y: number) {
     super(scene, x, y, 'hero', 0);
+    this.applyKarma(true);
     scene.add.existing(this);
     scene.physics.add.existing(this);
 
@@ -164,10 +171,29 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
     this.usedDoubleJump = false; // stomping refreshes the double jump
   }
 
+  /**
+   * Read rewards from karma. On spawn (`fill`) hearts start full; after a choice
+   * mid-level, a new max heart arrives filled.
+   */
+  applyKarma(fill = false): void {
+    const newMax = HERO.maxHp + (Karma.fateOf('kael') === 'freed' ? KARMA.kaelWardHearts : 0);
+    const gained = newMax - this.maxHp;
+    this.maxHp = newMax;
+    this.hp = fill ? newMax : Math.min(newMax, this.hp + Math.max(0, gained));
+    this.dreadGuard = Karma.fateOf('kael') === 'consumed';
+    if (this.scene) this.scene.game.events.emit(GameEvents.HeroHp, this.hp, this.maxHp);
+  }
+
   hurt(amount: number, fromX: number): void {
     // no damage while a cutscene holds the controls
     if (this.dead || this.isInvulnerable || this.controlsLocked) return;
     const now = this.scene.time.now;
+    if (this.dreadGuard && now >= this.guardReadyAt) {
+      // DREAD GUARD: the hit glances off a shell of borrowed armour
+      this.guardReadyAt = now + KARMA.dreadGuardCooldownMs;
+      amount = Math.max(0, amount - 1);
+      this.guardFlash();
+    }
     this.hp = Math.max(0, this.hp - amount);
     this.invulnUntil = now + HERO.invulnMs;
     this.stunnedUntil = now + 250;
@@ -175,15 +201,27 @@ export class Hero extends Phaser.Physics.Arcade.Sprite {
     const away = this.x < fromX ? -1 : 1;
     this.arcadeBody.setVelocity(away * HERO.knockbackX, HERO.knockbackY);
     this.scene.cameras.main.shake(120, 0.006);
-    this.scene.game.events.emit(GameEvents.HeroHp, this.hp, HERO.maxHp);
+    this.scene.game.events.emit(GameEvents.HeroHp, this.hp, this.maxHp);
     if (this.hp <= 0) this.die();
+  }
+
+  private guardFlash(): void {
+    const ring = this.scene.add.circle(this.x, this.y, 12).setStrokeStyle(2, 0xb03aff).setDepth(11);
+    this.scene.tweens.add({ targets: ring, scale: 1.8, alpha: 0, duration: 350, onComplete: () => ring.destroy() });
+    this.setTintFill(0xb03aff);
+    this.scene.time.delayedCall(90, () => this.clearTint());
+  }
+
+  /** Dread Guard ready to absorb the next hit (for the HUD). */
+  get guardReady(): boolean {
+    return this.dreadGuard && this.scene.time.now >= this.guardReadyAt;
   }
 
   /** Fell into a pit: lose a heart and reappear at (x, y) if still alive. */
   fellIntoPit(x: number, y: number): void {
     if (this.dead) return;
     this.hp = Math.max(0, this.hp - HERO.pitDamage);
-    this.scene.game.events.emit(GameEvents.HeroHp, this.hp, HERO.maxHp);
+    this.scene.game.events.emit(GameEvents.HeroHp, this.hp, this.maxHp);
     if (this.hp <= 0) {
       this.die();
       return;

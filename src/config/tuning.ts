@@ -116,3 +116,10 @@ export const FX = {
   shakeCrash: { ms: 220, intensity: 0.012 },
   shakeSlam: { ms: 180, intensity: 0.008 },
 } as const;
+
+export const KARMA = {
+  /** Kael freed: extra max hearts. */
+  kaelWardHearts: 1,
+  /** Kael consumed: Dread Guard absorbs one hit this often. */
+  dreadGuardCooldownMs: 10000,
+} as const;

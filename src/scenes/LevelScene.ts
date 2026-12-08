@@ -11,6 +11,8 @@ import { Cell, GridBuilder, TILE_SIZE, type LevelDef } from '../levels/types';
 import { VAEL_ARRIVAL } from '../story/dialogue';
 import { panTo, playAnim, tweenTo, wait } from '../utils/async';
 import type { HudScene } from './HudScene';
+import { HOLLOWS } from '../story/hollows';
+import { Karma, type Fate, type HollowId } from '../systems/Karma';
 
 /** What survives a restart (death or R): last checkpoint, boots, whether the boss fight began. */
 export interface LevelStart {
@@ -92,10 +94,10 @@ export class LevelScene extends Phaser.Scene {
 
     if (!this.scene.isActive('hud')) this.scene.launch('hud');
     else this.hud.reset();
-    this.game.events.emit(GameEvents.HeroHp, this.hero.hp, HERO.maxHp);
+    this.game.events.emit(GameEvents.HeroHp, this.hero.hp, this.hero.maxHp);
 
     this.listen(GameEvents.HeroDied, () => this.onHeroDied());
-    this.listen(GameEvents.BossDefeated, () => this.onBossDefeated());
+    this.listen(GameEvents.BossDefeated, () => void this.onBossDefeated());
     this.input.keyboard!.on('keydown-R', () => this.scene.restart(this.levelDone ? {} : this.restartData()));
 
     this.cameras.main.fadeIn(500, 5, 3, 10);
@@ -393,24 +395,117 @@ export class LevelScene extends Phaser.Scene {
     });
   }
 
-  private onBossDefeated(): void {
+  /**
+   * After the Bulwark falls: the Free / Consume choice (once per run), what
+   * happens to him in the world, then the level-complete card.
+   */
+  private async onBossDefeated(): Promise<void> {
     this.levelDone = true;
-    this.time.delayedCall(900, () => {
-      const t = this.add
-        .text(VIEW.width / 2, 80, 'THE BULWARK KNEELS\n\nLevel 2 complete\n\n(Free or Consume: coming next)\nR to replay the level', {
-          fontFamily: 'monospace',
-          fontSize: '10px',
-          color: '#f2c14e',
-          align: 'center',
-          resolution: 4,
-        })
-        .setOrigin(0.5)
-        .setScrollFactor(0)
-        .setDepth(50)
-        .setAlpha(0);
-      this.tweens.add({ targets: t, alpha: 1, duration: 700 });
+    const hero = this.hero;
+    hero.controlsLocked = true;
+    hero.arcadeBody.setVelocityX(0);
+    for (const c of this.shockwaves.getChildren()) this.shockwaves.killAndHide(c);
+    await wait(this, 1400);
+
+    const id: HollowId = 'kael';
+    const info = HOLLOWS[id];
+    let fate = Karma.fateOf(id);
+    const firstTime = fate === null;
+    if (firstTime) {
+      this.scene.launch('karma', { hollow: id });
+      fate = await new Promise<Fate>((resolve) => {
+        this.game.events.once(GameEvents.KarmaChosen, (_id: HollowId, f: Fate) => resolve(f));
+      });
+    }
+
+    if (fate === 'freed') await this.showFreed(info, firstTime);
+    else await this.showConsumed(info, firstTime);
+
+    hero.applyKarma();
+    hero.controlsLocked = false;
+    this.showLevelComplete(info.trueName, fate);
+  }
+
+  /** The armour falls empty and Kael's spirit rises, whole again. */
+  private async showFreed(info: (typeof HOLLOWS)['kael'], speak: boolean): Promise<void> {
+    const boss = this.boss;
+    this.cameras.main.flash(300, 242, 193, 78);
+    void tweenTo(this, { targets: boss, alpha: 0, duration: 900 });
+    const spirit = this.add.sprite(boss.x, boss.y - 6, info.spiritAppear).setDepth(14).setFlipX(boss.flipX);
+    await playAnim(spirit, info.spiritAppear);
+    spirit.play(info.spiritIdle);
+    this.tweens.add({ targets: spirit, y: spirit.y - 4, duration: 1100, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    if (speak) await this.hud.dialogue.play(info.freedLines);
+    else await wait(this, 800);
+    this.tweens.killTweensOf(spirit);
+    for (let i = 0; i < 5; i++) {
+      const w = this.add.sprite(spirit.x + Phaser.Math.Between(-12, 12), spirit.y, 'fx_spirit_wisp').setDepth(15).play('fx_spirit_wisp');
+      this.tweens.add({ targets: w, y: w.y - 120, alpha: 0, delay: i * 120, duration: 1400, onComplete: () => w.destroy() });
+    }
+    await tweenTo(this, { targets: spirit, y: spirit.y - 90, alpha: 0, duration: 1400, ease: 'Sine.easeIn' });
+    spirit.destroy();
+    if (speak) this.game.events.emit(GameEvents.Banner, info.freedGift);
+  }
+
+  /** The Bulwark comes apart into red-violet wisps that pour into the hero. */
+  private async showConsumed(info: (typeof HOLLOWS)['kael'], speak: boolean): Promise<void> {
+    const boss = this.boss;
+    const hero = this.hero;
+    this.cameras.main.shake(500, 0.006);
+    for (let i = 0; i < 10; i++) {
+      const w = this.add
+        .sprite(boss.x + Phaser.Math.Between(-16, 16), boss.y + Phaser.Math.Between(-20, 16), 'fx_dark_wisp')
+        .setDepth(15)
+        .play('fx_dark_wisp');
+      this.tweens.add({
+        targets: w,
+        x: hero.x,
+        y: hero.y,
+        delay: i * 80,
+        duration: 700,
+        ease: 'Quad.easeIn',
+        onComplete: () => w.destroy(),
+      });
+    }
+    void tweenTo(this, { targets: boss, alpha: 0, duration: 900 });
+    await wait(this, 1300);
+    hero.setTintFill(0xb03aff);
+    await wait(this, 120);
+    hero.clearTint();
+    if (speak) await this.hud.dialogue.play(info.consumedLines);
+    if (speak) this.game.events.emit(GameEvents.Banner, `${info.consumedPower}
+${info.consumedDesc}`);
+  }
+
+  private showLevelComplete(name: string, fate: Fate): void {
+    const line =
+      fate === 'freed' ? `${name} is free. One of three.` : `${name} is consumed. The Fallen will not answer.`;
+    const t = this.add
+      .text(VIEW.width / 2, 92, `LEVEL 2 COMPLETE
+
+${line}
+
+R  replay the level
+N  new run (forget your choices)`, {
+        fontFamily: 'monospace',
+        fontSize: '10px',
+        color: fate === 'freed' ? '#f2c14e' : '#ff8fb1',
+        align: 'center',
+        lineSpacing: 2,
+        resolution: 4,
+      })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(50)
+      .setAlpha(0);
+    this.tweens.add({ targets: t, alpha: 1, duration: 700, delay: 600 });
+    this.input.keyboard!.once('keydown-N', () => {
+      Karma.newRun();
+      this.game.events.emit(GameEvents.KarmaChanged);
+      this.scene.restart({});
     });
   }
+
 
   // =====================================================================
   // Atmosphere

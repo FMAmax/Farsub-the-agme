@@ -6,4 +6,8 @@ export const GameEvents = {
   BossHp: 'boss-hp',
   BossDefeated: 'boss-defeated',
   Banner: 'banner',
+  /** (hollowId, fate) after the Free / Consume choice. */
+  KarmaChosen: 'karma-chosen',
+  /** Karma state changed: HUD redraws its spirit slots. */
+  KarmaChanged: 'karma-changed',
 } as const;

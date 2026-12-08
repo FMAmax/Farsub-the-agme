@@ -85,13 +85,23 @@ export class DialogueBox {
       this.nameText.setText(line.speaker).setColor(css);
       this.frame.setStrokeStyle(1, accent, 0.8);
       this.portraitFrame.setStrokeStyle(1, accent, 0.8);
+      const fx = this.portraitFrame.x;
+      const fy = this.portraitFrame.y;
       if (line.portrait) {
         this.portrait.setTexture(line.portrait.key, line.portrait.frame ?? 0).setVisible(true);
+        // centre smaller portraits (48px Hollows) inside the 64px frame
+        this.portrait.setPosition(fx + (64 - this.portrait.width) / 2, fy + (64 - this.portrait.height) / 2);
         this.portraitFrame.setVisible(true);
       } else {
         this.portrait.setVisible(false);
         this.portraitFrame.setVisible(false);
       }
+      // narration (no portrait) uses the full width of the box
+      const textX = line.portrait ? fx + 74 : fx + 6;
+      this.nameText.setX(textX);
+      this.bodyText.setX(textX).setWordWrapWidth(line.portrait ? W - 92 : W - 24);
+      if (!line.speaker) this.bodyText.setY(fy + 10);
+      else this.bodyText.setY(fy + 17);
       this.full = line.text;
       this.shown = 0;
       this.bodyText.setText('');
